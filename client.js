@@ -1,7 +1,6 @@
 // dsh-moonstyle — browser half. MIT licensed.
 //
-// A moonlight palette with four controls, registered as one extra row in
-// Settings -> General, directly under the shell's own Appearance row.
+// Sidebar appearance is grouped under Moonlight in Settings.
 //
 // THE CONTROLS
 //   Message shape  bubble | conversation — the shape of YOUR OWN messages.
@@ -22,7 +21,7 @@
 // PREFERENCES LIVE IN localStorage, PER BROWSER.
 //   Key `dsh-moonstyle:prefs`. Not a Host settings namespace on purpose: that
 //   would mean a Config schema in index.js, a settings contract, and a
-//   migration story, all for four cosmetic values. The cost is real: these
+//   migration story for cosmetic preferences. The cost is real: these
 //   do NOT sync across devices, while ui-theme's light/dark/system does.
 //
 // WHY !important INSTEAD OF ctx.theme.overrideTokens()
@@ -76,6 +75,10 @@ window.__ModuleLoader__.load({
 		 */
 		const TITLE_CHARS_MIN = 4;
 		const TITLE_CHARS_MAX = 12;
+		const WORKSPACE_TITLE_MIN = 12;
+		const WORKSPACE_TITLE_MAX = 22;
+		const WORKSPACE_TITLE_DEFAULT = 17;
+		const WORKSPACE_TITLE_THEME = "var(--dsw-alias-label-primary)";
 
 		// --- The card ------------------------------------------------------------
 		// The only place raw colours are written down.
@@ -250,6 +253,8 @@ window.__ModuleLoader__.load({
 			weightSidebar: 40,
 			titleChars: 9,
 			rowTime: "hide",
+			workspaceTitleSize: WORKSPACE_TITLE_DEFAULT,
+			workspaceTitleColor: "",
 		});
 
 		/** Ink weight is a percentage; anything else in storage falls back to 40. */
@@ -278,6 +283,10 @@ window.__ModuleLoader__.load({
 				// Hiding the resting timestamp is the default: an idle row says
 				// nothing, a running or waiting row still says what it is doing.
 				rowTime: value.rowTime === "show" ? "show" : "hide",
+				workspaceTitleSize: clampNumber(value.workspaceTitleSize ?? WORKSPACE_TITLE_DEFAULT,
+					WORKSPACE_TITLE_MIN, WORKSPACE_TITLE_MAX, WORKSPACE_TITLE_DEFAULT),
+				workspaceTitleColor: typeof value.workspaceTitleColor === "string" && /^#[0-9a-f]{6}$/i.test(value.workspaceTitleColor)
+					? value.workspaceTitleColor.toLowerCase() : "",
 			};
 		}
 
@@ -807,25 +816,19 @@ window.__ModuleLoader__.load({
 			// it for that window so "展开其余 N 个会话" never flashes on screen.
 			'[data-dml-expanding] button[class*="_sessionOverflowButton"]{visibility:hidden !important}';
 
-		/**
-		 * The folder row above a group of sessions is the sidebar's heading, so it
-		 * gets heading type: 16px at semibold, against the session rows' 14px
-		 * regular. The shell writes `font-size:14px` for `_title` once, shared by
-		 * both rows, which is why the two levels currently read as equals — two
-		 * attribute selectors outrank that single class without `!important`.
-		 *
-		 * `_renameInput` is included so renaming a group does not shrink the text
-		 * back to session size mid-edit.
-		 */
-		const PROJECT_CSS = [
-			'[class*="_projectRow"] [class*="_title"],',
-			'[class*="_projectRow"] [class*="_renameInput"] {',
-			"  font-size:16px;",
-			"  line-height:22px;",
-			"  font-weight:600;",
-			"  letter-spacing:-0.01em;",
-			"}",
-		].join("\n");
+		/** Style workspace group headings, not their child sessions or row actions. */
+		function projectCss(current) {
+			return [
+				'[class*="_projectRow"] > [class*="_projectText"] > :is([class*="_title"], [class*="_renameInput"]),',
+				".dml-preview-workspace {",
+				"  color:" + (current.workspaceTitleColor || WORKSPACE_TITLE_THEME) + ";",
+				"  font-size:" + current.workspaceTitleSize + "px;",
+				// The host uses a compact 32px row; the largest line box is 28px.
+				"  line-height:" + (current.workspaceTitleSize + 6) + "px;",
+				"  font-weight:600;",
+				"}",
+			].join("\n");
+		}
 
 		/**
 		 * Trim the sidebar title to the chosen character count. CSS, not text
@@ -857,8 +860,6 @@ window.__ModuleLoader__.load({
 		/** Settings row chrome, matched to the shell's own rows. */
 		const ROW_CSS = [
 			".dml-row{border-bottom:.5px solid var(--dsw-alias-border-l2);justify-content:space-between;align-items:center;gap:24px;padding:16px 0;display:flex}",
-			// The section has no title of its own: the shell already shows the nav
-			// label above the panel. This note is the only prose it needs.
 			".dml-note{color:var(--dsw-alias-label-tertiary);padding:8px 0 4px;font-size:12px;line-height:18px}",
 			".dml-text{min-width:0}",
 			".dml-title{color:var(--dsw-alias-label-primary);font-size:14px;line-height:20px}",
@@ -866,12 +867,27 @@ window.__ModuleLoader__.load({
 			".dml-control{flex:none;align-items:center;gap:10px;display:flex}",
 			".dml-fallback{border:1px solid var(--dsw-alias-border-l3);border-radius:6px;padding:4px 10px;font:inherit;color:var(--dsw-alias-label-primary);background:transparent;cursor:pointer}",
 			".dml-fallback[aria-pressed=true]{background:var(--dsw-alias-interactive-bg-active)}",
+			".dml-segmented{display:flex;gap:6px}",
 			".dml-slider{align-items:center;gap:10px;display:flex}",
 			".dml-range{width:132px;accent-color:var(--dsw-alias-state-business-primary);cursor:pointer}",
 			".dml-readout{min-width:22px;text-align:right;font-size:12px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary)}",
+			".dml-sidebar-group{padding-top:18px}",
+			".dml-group-title{color:var(--dsw-alias-label-primary);margin:0;font-size:15px;font-weight:600;line-height:22px}",
+			".dml-sidebar-group .dml-row{flex-wrap:wrap;gap:8px 24px}",
+			".dml-sidebar-group .dml-control{margin-inline-start:auto;max-width:100%}",
+			".dml-sidebar-group .dml-range{width:min(132px,35vw);min-width:0}",
+			".dml-sidebar-group .dml-readout{min-width:36px}",
+			".dml-preview{margin:8px 0;padding:10px 14px;color:var(--dsw-alias-label-primary);background:var(--dsw-specific-sidebar-fill);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md)}",
+			".dml-preview-caption{margin-bottom:4px;color:var(--dsw-alias-label-secondary);font-size:12px}",
+			".dml-preview-session{padding-inline-start:16px;font-size:14px;line-height:20px}",
+			".dml-color{position:relative;box-sizing:border-box;display:inline-flex;width:38px;height:28px;padding:3px;border:1px solid var(--dsw-alias-border-l3);border-radius:6px}",
+			".dml-color:focus-within{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}",
+			".dml-color-swatch{width:100%;border-radius:3px}",
+			".dml-color input{position:absolute;inset:0;width:100%;height:100%;padding:0;opacity:0;cursor:pointer}",
+			".dml-color-status{color:var(--dsw-alias-label-secondary);font-size:12px}",
 			// The shell removes the hairline from a slot item's last child only, and
 			// the item here is our wrapper; without this the last row keeps one.
-			".dml-wrap>.dml-row:last-child{border-bottom:none}",
+			".dml-wrap>.dml-row:last-child,.dml-sidebar-group>.dml-row:last-child{border-bottom:none}",
 		].join("\n");
 
 		// Drag affordance for the settings nav. Only the cursor and the grabbed
@@ -901,7 +917,7 @@ window.__ModuleLoader__.load({
 				ROW_CSS,
 				NAV_CSS,
 				GHOST_CSS,
-				PROJECT_CSS,
+				projectCss(current),
 				titleCss(current),
 				rowTimeCss(current),
 			]
@@ -1290,7 +1306,19 @@ window.__ModuleLoader__.load({
 		const TEXT = {
 			zh: {
 				nav: "月光",
-				navDesc: "这一栏可以按住拖动，调到顺手的位置。顺序只影响这一台机器。",
+				sidebarGroup: "侧边栏",
+				workspacePreview: "工作区标题预览",
+				workspaceExample: "示例工作区",
+				sessionExample: "示例会话",
+				workspaceTitleSize: "工作区标题字号",
+				workspaceTitleSizeDesc: "只调整会话分组的工作区名称，不影响下方的会话名称。",
+				workspaceTitleColor: "工作区标题颜色",
+				workspaceTitleColorDesc: "自选颜色在浅色和深色模式下相同；主题色会随模式切换。",
+				workspaceColorPicker: "选择工作区标题颜色",
+				workspaceColorAuto: "跟随主题",
+				workspaceColorReset: "恢复主题色",
+				navDesc: "工作区标题的颜色和字号在下方「侧边栏」分组里。左侧栏目可拖动排序，顺序只影响这一台机器。",
+				sidebarDesc: "修改即时生效，保存在当前浏览器。",
 				navReset: "恢复默认顺序",
 				navResetDesc: "把左侧的设置栏目按回原生顺序，插件自己的顺序不受影响。",
 				navResetAction: "恢复",
@@ -1310,7 +1338,7 @@ window.__ModuleLoader__.load({
 				weightBodyDesc: "会话里正文的笔画厚度，向右加粗。只加墨，不改字号、不重排。",
 				weightSidebar: "侧栏字重",
 				weightSidebarDesc: "侧栏和面板里的文字厚度，与正文分开调。",
-				titleChars: "侧栏标题长度",
+				titleChars: "会话标题显示长度",
 				titleCharsDesc: "侧栏里会话名显示到第几个字，超出部分用省略号。",
 				rowTime: "侧栏时间",
 				rowTimeDesc: "空闲时那串相对时间（刚刚 / 5分钟）。进行中、待回答这类状态始终显示。",
@@ -1319,7 +1347,19 @@ window.__ModuleLoader__.load({
 			},
 			en: {
 				nav: "Moonlight",
-				navDesc: "Drag the settings rail to a position you like. The order stays on this machine.",
+				sidebarGroup: "Sidebar",
+				workspacePreview: "Workspace title preview",
+				workspaceExample: "Example workspace",
+				sessionExample: "Example session",
+				workspaceTitleSize: "Workspace title size",
+				workspaceTitleSizeDesc: "Changes workspace names only, not the session names underneath.",
+				workspaceTitleColor: "Workspace title color",
+				workspaceTitleColorDesc: "Custom colors are shared across light and dark mode. The theme color adapts to each mode.",
+				workspaceColorPicker: "Choose workspace title color",
+				workspaceColorAuto: "Follows theme",
+				workspaceColorReset: "Use theme color",
+				navDesc: "Find workspace title color and size in the Sidebar group below. Drag settings entries to reorder them on this machine.",
+				sidebarDesc: "Changes apply immediately and are saved in this browser.",
 				navReset: "Default order",
 				navResetDesc: "Put the sections back in the order the app chose. The plugin's own order is untouched.",
 				navResetAction: "Reset",
@@ -1339,7 +1379,7 @@ window.__ModuleLoader__.load({
 				weightBodyDesc: "Stroke thickness for conversation text; heavier to the right. Ink only, no reflow.",
 				weightSidebar: "Sidebar ink",
 				weightSidebarDesc: "Stroke thickness for the sidebar and panel labels; tuned separately.",
-				titleChars: "Sidebar title length",
+				titleChars: "Session title length",
 				titleCharsDesc: "How many characters of a session name the sidebar shows before the ellipsis.",
 				rowTime: "Sidebar time",
 				rowTimeDesc: "The relative timestamp on idle rows. State labels such as running or waiting always show.",
@@ -1348,45 +1388,23 @@ window.__ModuleLoader__.load({
 			},
 		};
 
-		/**
-		 * Resolved once. A missing primitives module must not take the plugin
-		 * down, so the row falls back to plain buttons that speak the same
-		 * { value, options, onChange } contract.
-		 */
-		const segmented = (() => {
-			try {
-				const primitives = require("@deepseek-ai/dsh-client-ui-primitives");
-				if (typeof primitives?.SegmentedControl === "function") return primitives.SegmentedControl;
-			} catch {
-				// Fall through to the local control.
-			}
-			return function FallbackSegmented(props) {
-				return h(
-					"div",
-					{ className: "dml-control", role: "group", "aria-label": props.label },
-					props.options.map((option) =>
-						h(
-							"button",
-							{
-								key: option.value,
-								type: "button",
-								className: "dml-fallback",
-								"aria-pressed": option.value === props.value,
-								onClick: () => props.onChange(option.value),
-							},
-							option.label
-						)
-					)
-				);
-			};
-		})();
+		function Segmented({ label, value, options, onChange }) {
+			return h("div", { className: "dml-segmented", role: "group", "aria-label": label },
+				options.map((option) => h("button", {
+					key: option.value,
+					type: "button",
+					className: "dml-fallback",
+					"aria-pressed": option.value === value,
+					onClick: () => onChange(option.value),
+				}, option.label)));
+		}
 
 		/** One labelled row: title + description on the left, control on the right. */
-		function Row({ title, description, children }) {
+		function Row({ title, description, descriptionId, children }) {
 			return h("div", { className: "dml-row" }, [
 				h("div", { className: "dml-text", key: "text" }, [
 					h("div", { className: "dml-title", key: "title" }, title),
-					h("div", { className: "dml-desc", key: "desc" }, description),
+					h("div", { className: "dml-desc", key: "desc", id: descriptionId }, description),
 				]),
 				h("div", { className: "dml-control", key: "control" }, children),
 			]);
@@ -1398,7 +1416,7 @@ window.__ModuleLoader__.load({
 		 * "a little heavier". `accent-color` keeps it in the shell's blue without
 		 * a bespoke track.
 		 */
-		function Slider({ id, label, value, min, max, onChange }) {
+		function Slider({ id, label, value, min, max, unit = "", onChange }) {
 			const low = min ?? 0;
 			const high = max ?? 100;
 			return h("div", { className: "dml-slider" }, [
@@ -1412,18 +1430,14 @@ window.__ModuleLoader__.load({
 					step: 1,
 					value,
 					"aria-label": label,
+					"aria-valuetext": unit ? `${value} ${unit}` : undefined,
 					onChange: (event) => onChange(clampNumber(event.target.value, low, high, value)),
 				}),
-				h("span", { key: "readout", className: "dml-readout" }, String(value)),
+				h("span", { key: "readout", className: "dml-readout" }, unit ? `${value} ${unit}` : String(value)),
 			]);
 		}
 
-		/**
-		 * The section body: a note on the draggable rail, the seven controls, and a
-		 * way back to the shipped order. State comes from the module-level
-		 * preference store rather than a slot store: the controls and the stylesheet
-		 * must agree on the same value, and a single subscription is enough.
-		 */
+		/** Theme and general presentation preferences. */
 		function ThemeSection(props) {
 			const t = props.t;
 			const [state, setState] = React.useState(getPrefs);
@@ -1436,8 +1450,7 @@ window.__ModuleLoader__.load({
 					key: "layout",
 					title: t("layout"),
 					description: t("layoutDesc"),
-					children: h(segmented, {
-						id: "dsh-moonstyle-layout",
+					children: h(Segmented, {
 						label: t("layout"),
 						value: state.layout,
 						options: [
@@ -1451,8 +1464,7 @@ window.__ModuleLoader__.load({
 					key: "palette",
 					title: t("palette"),
 					description: t("paletteDesc"),
-					children: h(segmented, {
-						id: "dsh-moonstyle-palette",
+					children: h(Segmented, {
 						label: t("palette"),
 						value: state.palette,
 						options: [
@@ -1460,21 +1472,6 @@ window.__ModuleLoader__.load({
 							{ value: "stock", label: t("paletteStock") },
 						],
 						onChange: (next) => update({ palette: next }),
-					}),
-				}),
-				h(Row, {
-					key: "chrome",
-					title: t("chrome"),
-					description: t("chromeDesc"),
-					children: h(segmented, {
-						id: "dsh-moonstyle-chrome",
-						label: t("chrome"),
-						value: state.chrome,
-						options: [
-							{ value: "full", label: t("chromeFull") },
-							{ value: "minimal", label: t("chromeMinimal") },
-						],
-						onChange: (next) => update({ chrome: next }),
 					}),
 				}),
 				h(Row, {
@@ -1486,6 +1483,90 @@ window.__ModuleLoader__.load({
 						label: t("weightBody"),
 						value: state.weightBody,
 						onChange: (next) => update({ weightBody: next }),
+					}),
+				}),
+				h(Row, {
+					key: "navReset",
+					title: t("navReset"),
+					description: t("navResetDesc"),
+					children: h(
+						"button",
+						{
+							type: "button",
+							className: "dml-fallback",
+							onClick: resetNavOrder,
+						},
+						t("navResetAction")
+					),
+				}),
+				h(SidebarGroup, { key: "sidebar", t, state }),
+			]);
+		}
+
+		function SidebarGroup({ t, state }) {
+			const heading = React.useId();
+			const colorInput = React.useRef(null);
+			const colorDescription = React.useId();
+
+			return h("section", { className: "dml-sidebar-group", "aria-labelledby": heading }, [
+				h("h3", { className: "dml-group-title", id: heading, key: "heading" }, t("sidebarGroup")),
+				h("div", { className: "dml-note", key: "note" }, t("sidebarDesc")),
+				h("div", { className: "dml-preview", key: "preview" },
+					h("div", { className: "dml-preview-caption" }, t("workspacePreview")),
+					h("div", { className: "dml-preview-workspace" }, t("workspaceExample")),
+					h("div", { className: "dml-preview-session" }, t("sessionExample"))),
+				h(Row, {
+					key: "workspaceTitleSize",
+					title: t("workspaceTitleSize"),
+					description: t("workspaceTitleSizeDesc"),
+					children: h(Slider, {
+						id: "dsh-moonstyle-workspace-title-size",
+						label: t("workspaceTitleSize"),
+						value: state.workspaceTitleSize,
+						min: WORKSPACE_TITLE_MIN,
+						max: WORKSPACE_TITLE_MAX,
+						unit: "px",
+						onChange: (next) => update({ workspaceTitleSize: next }),
+					}),
+				}),
+				h(Row, {
+					key: "workspaceTitleColor",
+					title: t("workspaceTitleColor"),
+					description: t("workspaceTitleColorDesc"),
+					descriptionId: colorDescription,
+					children: [
+						h("span", { key: "picker", className: "dml-color" },
+							h("span", { className: "dml-color-swatch", "aria-hidden": "true",
+								style: { backgroundColor: state.workspaceTitleColor || WORKSPACE_TITLE_THEME } }),
+							h("input", {
+								ref: colorInput,
+								type: "color",
+								value: state.workspaceTitleColor || "#546fca",
+								"aria-label": t("workspaceColorPicker"),
+								"aria-describedby": colorDescription,
+								onChange: (event) => update({ workspaceTitleColor: event.target.value }),
+							})),
+						state.workspaceTitleColor
+							? h("button", { key: "reset", type: "button", className: "dml-fallback",
+								onClick: () => {
+									colorInput.current?.focus();
+									update({ workspaceTitleColor: "" });
+								} }, t("workspaceColorReset"))
+							: h("span", { key: "auto", className: "dml-color-status" }, t("workspaceColorAuto")),
+					],
+				}),
+				h(Row, {
+					key: "chrome",
+					title: t("chrome"),
+					description: t("chromeDesc"),
+					children: h(Segmented, {
+						label: t("chrome"),
+						value: state.chrome,
+						options: [
+							{ value: "full", label: t("chromeFull") },
+							{ value: "minimal", label: t("chromeMinimal") },
+						],
+						onChange: (next) => update({ chrome: next }),
 					}),
 				}),
 				h(Row, {
@@ -1516,8 +1597,7 @@ window.__ModuleLoader__.load({
 					key: "rowTime",
 					title: t("rowTime"),
 					description: t("rowTimeDesc"),
-					children: h(segmented, {
-						id: "dsh-moonstyle-row-time",
+					children: h(Segmented, {
 						label: t("rowTime"),
 						value: state.rowTime,
 						options: [
@@ -1526,20 +1606,6 @@ window.__ModuleLoader__.load({
 						],
 						onChange: (next) => update({ rowTime: next }),
 					}),
-				}),
-				h(Row, {
-					key: "navReset",
-					title: t("navReset"),
-					description: t("navResetDesc"),
-					children: h(
-						"button",
-						{
-							type: "button",
-							className: "dml-fallback",
-							onClick: resetNavOrder,
-						},
-						t("navResetAction")
-					),
 				}),
 			]);
 		}
@@ -1563,8 +1629,8 @@ window.__ModuleLoader__.load({
 				h("path", {
 					d: "M13.4 9.9A5.6 5.6 0 0 1 6.1 2.6a5.9 5.9 0 1 0 7.3 7.3Z",
 					stroke: "currentColor",
-					"stroke-width": 1.4,
-					"stroke-linejoin": "round",
+					strokeWidth: 1.4,
+					strokeLinejoin: "round",
 				})
 			);
 		}
@@ -1621,33 +1687,13 @@ window.__ModuleLoader__.load({
 				return () => document.removeEventListener("keydown", onArrowKey);
 			}, "dsh-moonstyle: arrow-key session switching");
 
-			// A section of its own instead of a row inside 通用: seven controls do not
-			// belong at the bottom of someone else's page, and a section is the only
-			// thing the shell puts in the nav rail.
+			// Keep Moonlight's existing id so any saved rail order still applies.
 			ctx.slots.inject("settings.section", () =>
-				ctx.slots.register(
-					{
-						name: "settings.section",
-						id: "moonstyle",
-						// After every shipped section (general is 0, archived-sessions is
-						// in the tens): appending is the least surprising default.
-						order: 50,
-						label: () => t("nav"),
-						locale: NS,
-					},
-					ThemeSection
-				)
+				ctx.slots.register({ name: "settings.section", id: "moonstyle", order: 50,
+					label: () => t("nav"), locale: NS }, ThemeSection)
 			);
-
 			ctx.slots.inject("settings.section.icon", () =>
-				ctx.slots.register(
-					{
-						name: "settings.section.icon",
-						id: "moonstyle",
-						locale: NS,
-					},
-					NavIcon
-				)
+				ctx.slots.register({ name: "settings.section.icon", id: "moonstyle", locale: NS }, NavIcon)
 			);
 
 			// The rail is the shell's DOM, so the order lives in a delegated drag
