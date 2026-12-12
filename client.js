@@ -422,14 +422,15 @@ window.__ModuleLoader__.load({
 			// The `*` group is what keeps ReferenceChip (`@file`, `/command` badges)
 			// readable: a chip carries `color:state-business-primary`, which sits
 			// at ~2:1 contrast on the indigo surface without this override.
+			// Tooltips and message surfaces both use a CSS-module class named bubble.
 			const userBubbleSelectors = [
-				'[class*="_userRow"] [class*="_bubble"]',
-				'[data-chat-flow-kind="question-reply"] [class*="_bubble"]',
-				'[data-chat-flow-kind="command-input"] [class*="_bubble"]',
+				'[class*="_userRow"] [data-message-bubble]',
+				'[data-question-reply] [class*="_bubbleWidth"]>div[class*="_bubble"]',
+				'[data-command-input] div[class*="_bubble"]',
 			];
 
 			// ds-bot claims both sides of the conversation. Its own rule for these
-			// same three selectors writes `background:var(--bt-user)` plus
+			// same three surfaces writes `background:var(--bt-user)` plus
 			// `color:var(--bt-user-ink)`, and it renders the assistant reply as a
 			// `.bt-bubble` with its own surface. So wherever ds-bot is mounted it
 			// owns the bubble's shape and its ink: repainting either from here
@@ -495,7 +496,7 @@ window.__ModuleLoader__.load({
 					// (`.flowItem:is(:empty,:has(>[data-slot]:empty)){height:0}`),
 					// inverted. Both halves are needed: an empty slot anchor leaves a
 					// non-empty parent behind, and a hidden member has no anchor at all.
-					`${BOT_OWNS_BUBBLES}[data-chat-flow-kind="assistant-step"][data-chat-group-part="response"]:not(:empty):not(:has(>[data-slot="conversation.chat.node"]:empty)):not([data-turn-process-hidden]){`,
+					`${BOT_OWNS_BUBBLES}[data-chat-flow-kind="assistant-step"][data-chat-group-part="response"]:not(:empty,[hidden],[data-turn-process-hidden]):not(:has(>[data-slot="conversation.chat.node"]:empty)){`,
 					"  background:var(--dml-assistant-bg) !important;",
 					"  border-radius:18px !important;",
 					"  padding:7px 12px !important;",
@@ -520,13 +521,8 @@ window.__ModuleLoader__.load({
 		 * contents are swapped for a gear drawn with a mask, tinted by the
 		 * button's own `currentColor` so it follows both schemes.
 		 *
-		 * Selectors match on the stable half of the CSS-module class names
-		 * (`_brandMark`): the hash prefix changes every build, the suffix does
-		 * not. The launcher is picked by semantics, not by class: it is the one
-		 * `aria-haspopup="menu"` button pinned in `_footArea`. Matching
-		 * `[class*="_trigger"]` would also catch the settings plugin's
-		 * `_triggerRow` / `_triggerLabel`, whose class names contain that
-		 * substring.
+		 * Only change the settings launcher, not menus from sidebar.footer.action.
+		 * A sidebar toggle can live inside the brand row or in a separate strip.
 		 */
 		const GEAR = "data:image/svg+xml," + encodeURIComponent(
 			'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
@@ -536,16 +532,12 @@ window.__ModuleLoader__.load({
 
 		function chromeCss(current) {
 			if (current.chrome !== "minimal") return "";
-			const trigger = '[class*="_footArea"] button[aria-haspopup="menu"]';
+			const trigger = '[data-slot="settings.launcher"] button[data-signed-out][aria-haspopup="menu"]';
+			const logo = '[data-window-drag][class*="_logoRow"]';
 			return [
-				// The whole brand block: mark, name, and the version chip. Matching
-				// `_brand` also catches `_brandMark`, `_brandName` and `_brandIdentity`.
-				'[class*="_logoRow"] [class*="_brand"]{display:none !important}',
-				// ...and the row it lived in, so the new-session button and everything
-				// under it rise into the space instead of leaving a 60px void. Height,
-				// padding and the rail's bottom margin all go; the row cannot be
-				// removed from the tree (it is the shell's drag strip), only flattened.
-				'[class*="_logoRow"]{height:0 !important;min-height:0 !important;margin:0 !important;padding:0 !important;overflow:hidden !important}',
+				`${logo}>[class*="_brand"]{display:none !important}`,
+				// Never clip the native toggle, including the collapsed rail's only opener.
+				`${logo}:not(:has([data-sidebar-toggle])){height:0 !important;min-height:0 !important;margin:0 !important;padding:0 !important;overflow:hidden !important}`,
 				// Everything the account launcher used to show: avatar, name, and the
 				// ellipsis the signed-out state puts in the avatar's place.
 				trigger + ">*{display:none !important}",
@@ -587,17 +579,20 @@ window.__ModuleLoader__.load({
 			return null;
 		}
 
-		const OVERLAY = '[role="dialog"],[role="menu"],[role="listbox"],[aria-modal="true"]';
+		// In drawer layout the sidebar itself is a dialog, even when closed.
+		const OVERLAY = '[role="menu"],[role="listbox"],:is([role="dialog"],[aria-modal="true"]):not([data-shortcut-modal="sidebar"])';
+		const INACTIVE = '[inert],[hidden]';
 		function installArchiveToggle(t) {
 			let frame = null;
 			const onClick = (event) => {
 				if (prefs.archiveToggle === "off" || frame !== null || event.defaultPrevented || event.button !== 0) return;
 				if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !(event.target instanceof Element)) return;
 				const label = event.target.closest('[data-sidebar-workspace-header]>[class*="_sectionLabel"]');
-				if (!label || label.textContent.trim() !== t("section.workspaces") || document.querySelector(OVERLAY)) return;
+				if (!label || label.closest(INACTIVE) || label.textContent.trim() !== t("section.workspaces") || document.querySelector(OVERLAY)) return;
 				const buttons = label.parentElement.querySelectorAll("button[aria-label]");
-				const anchor = Array.from(buttons).find((el) => el.getAttribute("aria-label") === t("viewOptions.label"));
-				if (!anchor || anchor.disabled) return;
+				const anchors = Array.from(buttons).filter((el) => el.getAttribute("aria-label") === t("viewOptions.label"));
+				if (anchors.length !== 1 || anchors[0].disabled) return;
+				const [anchor] = anchors;
 				event.preventDefault();
 				event.stopPropagation();
 				const action = archiveAction();
@@ -607,8 +602,8 @@ window.__ModuleLoader__.load({
 				let attempts = 0;
 				const pick = () => {
 					frame = null;
-					if (!anchor.isConnected || prefs.archiveToggle === "off") return;
-					const menus = document.querySelectorAll('[class*="_viewOptionsMenu"]');
+					if (!anchor.isConnected || anchor.closest(INACTIVE) || prefs.archiveToggle === "off") return;
+					const menus = document.querySelectorAll('[role="menu"][class*="_viewOptionsMenu"]');
 					if (!menus.length && ++attempts < 3) frame = requestAnimationFrame(pick);
 					if (menus.length !== 1) return;
 					const items = menus[0].querySelectorAll('[role="menuitem"],[role="menuitemradio"]');
@@ -625,6 +620,14 @@ window.__ModuleLoader__.load({
 		}
 
 		const SESSION_ROW = '[data-row-key^="session:"][role="treeitem"]';
+		// Since 0.2.3-alpha.1 the editor owns ↑/↓, even when no history remains
+		// and it lets the event bubble. Unknown hosts also keep their editor keys.
+		const LEGACY_COMPOSER = /^0\.2\.[0-2](?:[-+]|$)/.test(window.__DSH_BOOT__?.release?.version);
+		function effectiveArrows(mode) {
+			// Project the saved choice without rewriting it on upgrade or downgrade.
+			return mode === "composer" && !LEGACY_COMPOSER ? "sidebar" : mode;
+		}
+
 		function arrowStep(event) {
 			if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
 				event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return 0;
@@ -636,12 +639,17 @@ window.__ModuleLoader__.load({
 			const target = event.target;
 			if (!step || prefs.arrows === "off" || !(target instanceof Element)) return;
 			const fromRow = target.matches(SESSION);
-			// A search, rename, range or unrelated blank editor never yields arrows.
-			if (!fromRow && !(prefs.arrows === "composer" && target.matches('[data-composer-input][contenteditable="true"]')
-				&& target.textContent === "" && !target.querySelector('[contenteditable="false"],img'))) return;
-			if (document.querySelector(OVERLAY)) return;
+			if (!fromRow) {
+				if (effectiveArrows(prefs.arrows) !== "composer" ||
+					!target.matches('[data-composer-seat] [data-composer-input][contenteditable="true"]:not([data-composer-composing])')) return;
+				// Embedded conversations must never navigate the main sidebar.
+				const chat = target.closest('[data-conversation-content]');
+				if (!chat?.matches('[data-slot="main.conversation"] [data-conversation-session]:not([class*="_embeddedBody"])') ||
+					target.textContent !== "" || target.querySelector('[contenteditable="false"],img')) return;
+			}
+			if (target.closest(INACTIVE) || document.querySelector(OVERLAY)) return;
 			const list = fromRow ? target.closest(LIST) : document.querySelector(LIST);
-			if (!list) return;
+			if (!list || (!fromRow && list.closest(INACTIVE))) return;
 			const rows = list.querySelectorAll(SESSION_ROW);
 			const current = fromRow ? target : list.querySelector(`${SESSION_ROW}[aria-selected="true"]`);
 			const start = Array.prototype.indexOf.call(rows, current);
@@ -649,7 +657,7 @@ window.__ModuleLoader__.load({
 			// Read layout only for candidates, never every row up front.
 			for (let i = 1; i < rows.length; i++) {
 				const row = rows[(start + i * step + rows.length) % rows.length];
-				if (row.matches('[aria-description],[class*="_archived"],[aria-disabled="true"]') || !row.getClientRects().length) continue;
+				if (row.matches('[aria-description],[class*="_archived"],[aria-disabled="true"]') || row.closest(INACTIVE) || !row.getClientRects().length) continue;
 				event.preventDefault();
 				if (fromRow) row.focus({ preventScroll: true });
 				row.scrollIntoView({ block: "nearest" });
@@ -1092,6 +1100,7 @@ ${NAV_ROWS}.dml-nav-grab{opacity:.55;transition:none}`;
 				rowTime: "会话时间", rowTimeDesc: "不影响进行中、待回答等状态。", hide: "隐藏", show: "显示",
 				palette: "配色", moonlight: "月光", stock: "原生", layout: "消息形态", bubble: "气泡", flat: "平铺",
 				arrows: "↑ ↓ 切换会话", arrowsDesc: "默认仅在会话行聚焦时生效，可额外允许空白消息框使用。",
+				arrowsNative: "仅在会话行聚焦时切换。输入框的 ↑↓ 留给 DSH 浏览历史，旧版偏好仍保留。",
 				off: "关闭", on: "开启", sidebarOnly: "仅侧栏", composer: "含空消息框",
 				archiveToggle: "点击工作区显示归档", archiveToggleDesc: "点击侧栏顶部的「工作区」切换归档筛选，保留各组折叠状态。",
 				navReset: "设置栏顺序", navResetDesc: "拖动设置栏目可排序。还原只重置顺序。",
@@ -1115,6 +1124,7 @@ ${NAV_ROWS}.dml-nav-grab{opacity:.55;transition:none}`;
 				rowTime: "Session time", rowTimeDesc: "Running and pending states stay visible.", hide: "Hide", show: "Show",
 				palette: "Palette", moonlight: "Moonlight", stock: "Stock", layout: "Messages", bubble: "Bubbles", flat: "Flat",
 				arrows: "↑ ↓ switch sessions", arrowsDesc: "Works on focused session rows. Optionally include the empty message composer.",
+				arrowsNative: "Only on focused session rows. DSH uses ↑↓ for prompt history. Your preference for older versions is preserved.",
 				off: "Off", on: "On", sidebarOnly: "Sidebar", composer: "Include composer",
 				archiveToggle: "Archive shortcut", archiveToggleDesc: "Click the Workspaces heading to toggle archived rows without expanding groups.",
 				navReset: "Settings order", navResetDesc: "Drag sections to reorder. Reset affects the order only.",
@@ -1246,11 +1256,11 @@ ${NAV_ROWS}.dml-nav-grab{opacity:.55;transition:none}`;
 							onPointerUp: flushPrefs, onBlur: flushPrefs,
 						}), h("span", { className: "dml-readout" }, text)));
 			};
-			const choice = (key, values, desc) => h(Row, { label: t(key), description: desc && t(desc) },
+			const choice = (key, values, desc, selected = state[key]) => h(Row, { label: t(key), description: desc && t(desc) },
 				h("div", { className: "dml-segmented", role: "group", "aria-label": t(key) },
 					values.map((value) => h("button", {
-						key: value, type: "button", className: "dml-fallback", "aria-pressed": value === state[key],
-						onClick: () => update({ [key]: value }),
+						key: value, type: "button", className: "dml-fallback", "aria-pressed": value === selected,
+						onClick: () => { if (value !== selected) update({ [key]: value }); },
 					}, t(value === "sidebar" ? "sidebarOnly" : value)))));
 			const group = (title, ...rows) => h("details", null, h("summary", null, t(title)), ...rows);
 
@@ -1277,7 +1287,9 @@ ${NAV_ROWS}.dml-nav-grab{opacity:.55;transition:none}`;
 				group("appearance",
 					choice("palette", ["moonlight", "stock"]), choice("layout", ["bubble", "flat"]), range("weightBody")),
 				group("shortcuts",
-					choice("arrows", ["off", "sidebar", "composer"], "arrowsDesc"),
+					LEGACY_COMPOSER
+						? choice("arrows", ["off", "sidebar", "composer"], "arrowsDesc")
+						: choice("arrows", ["off", "sidebar"], "arrowsNative", effectiveArrows(state.arrows)),
 					choice("archiveToggle", ["off", "on"], "archiveToggleDesc"),
 					h(Row, { label: t("navReset"), description: t("navResetDesc") },
 						h("button", { type: "button", className: "dml-fallback", onClick: () => setNavOrder([]) }, t("reset")))));
